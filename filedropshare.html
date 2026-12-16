@@ -1,0 +1,1754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PinDrop — Instant 6-Digit PIN File Sharing</title>
+
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Font Awesome 6 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+  <!-- PeerJS WebRTC Library -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & VARIABLES
+       ========================================================================== */
+    :root {
+      --bg-deep: #090d16;
+      --bg-card: rgba(17, 24, 39, 0.65);
+      --bg-card-solid: #111827;
+      --bg-elevated: rgba(30, 41, 59, 0.55);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(0, 245, 160, 0.35);
+
+      --neon-emerald: #00f5a0;
+      --neon-cyan: #00d9f5;
+      --neon-violet: #7c5cff;
+      --danger: #ff4d6d;
+      --warning: #ffb703;
+
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+
+      --radius-xl: 24px;
+      --radius-lg: 18px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+
+    /* ==========================================================================
+       RESET & AMBIENT BACKGROUND
+       ========================================================================== */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html {
+      font-size: 16px;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: var(--font-ui);
+      background-color: var(--bg-deep);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.6;
+    }
+
+    /* Subtle Tech Grid Overlay */
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+      z-index: 0;
+      mask-image: radial-gradient(circle at 50% 35%, black 35%, transparent 85%);
+      -webkit-mask-image: radial-gradient(circle at 50% 35%, black 35%, transparent 85%);
+    }
+
+    /* Animated Floating Ambient Orbs */
+    .ambient-orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(95px);
+      opacity: 0.22;
+      pointer-events: none;
+      z-index: 0;
+      will-change: transform;
+    }
+
+    .orb-1 {
+      width: 440px;
+      height: 440px;
+      background: radial-gradient(circle, var(--neon-emerald), transparent 70%);
+      top: -120px;
+      left: -100px;
+      animation: floatOrb1 16s ease-in-out infinite alternate;
+    }
+
+    .orb-2 {
+      width: 480px;
+      height: 480px;
+      background: radial-gradient(circle, var(--neon-violet), transparent 70%);
+      bottom: -140px;
+      right: -120px;
+      animation: floatOrb2 20s ease-in-out infinite alternate;
+    }
+
+    .orb-3 {
+      width: 320px;
+      height: 320px;
+      background: radial-gradient(circle, var(--neon-cyan), transparent 70%);
+      top: 40%;
+      left: 60%;
+      opacity: 0.14;
+      animation: floatOrb3 14s ease-in-out infinite alternate;
+    }
+
+    @keyframes floatOrb1 {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(80px, 60px) scale(1.15); }
+    }
+
+    @keyframes floatOrb2 {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(-70px, -80px) scale(1.12); }
+    }
+
+    @keyframes floatOrb3 {
+      0% { transform: translate(0, 0) scale(0.95); }
+      100% { transform: translate(-90px, 50px) scale(1.1); }
+    }
+
+    /* ==========================================================================
+       LAYOUT & HEADER
+       ========================================================================== */
+    .app-wrapper {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 1.75rem 1.25rem 3rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 2.25rem;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--neon-emerald), var(--neon-cyan));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #061318;
+      font-size: 1.25rem;
+      box-shadow: 0 0 24px rgba(0, 245, 160, 0.35);
+    }
+
+    .brand-text h1 {
+      font-size: 1.45rem;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(90deg, #ffffff, var(--neon-cyan));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      line-height: 1.1;
+    }
+
+    .brand-text span {
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      font-weight: 500;
+      letter-spacing: 0.3px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      background: rgba(0, 245, 160, 0.08);
+      border: 1px solid rgba(0, 245, 160, 0.22);
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--neon-emerald);
+      backdrop-filter: blur(10px);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--neon-emerald);
+      box-shadow: 0 0 10px var(--neon-emerald);
+      animation: pulseDot 2s infinite;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
+    /* ==========================================================================
+       ANIMATED MODE SWITCHER (SLIDING PILL)
+       ========================================================================== */
+    .mode-switcher {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 5px;
+      margin-bottom: 1.75rem;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    .switcher-pill {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      width: calc(50% - 5px);
+      height: calc(100% - 10px);
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(0, 245, 160, 0.18), rgba(0, 217, 245, 0.18));
+      border: 1px solid rgba(0, 245, 160, 0.35);
+      box-shadow: 0 4px 18px rgba(0, 245, 160, 0.15);
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+      z-index: 0;
+    }
+
+    .mode-switcher[data-mode="receive"] .switcher-pill {
+      transform: translateX(100%);
+      background: linear-gradient(135deg, rgba(124, 92, 255, 0.25), rgba(0, 217, 245, 0.2));
+      border-color: rgba(124, 92, 255, 0.45);
+      box-shadow: 0 4px 18px rgba(124, 92, 255, 0.2);
+    }
+
+    .mode-btn {
+      position: relative;
+      z-index: 1;
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      font-family: var(--font-ui);
+      font-size: 0.92rem;
+      font-weight: 700;
+      padding: 0.85rem 1rem;
+      border-radius: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.55rem;
+      transition: color 0.3s ease;
+    }
+
+    .mode-btn.active {
+      color: #ffffff;
+    }
+
+    /* ==========================================================================
+       MAIN GLASS CARD
+       ========================================================================== */
+    .glass-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      padding: 1.85rem;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .tab-panel {
+      display: none;
+      animation: panelFadeIn 0.35s ease;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    @keyframes panelFadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ==========================================================================
+       SEND TAB: DRAG & DROP ZONE
+       ========================================================================== */
+    .drop-zone {
+      position: relative;
+      border: 2px dashed rgba(148, 163, 184, 0.28);
+      border-radius: var(--radius-lg);
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(15, 23, 42, 0.45);
+      transition: var(--transition);
+      overflow: hidden;
+    }
+
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      border-color: var(--neon-emerald);
+      background: rgba(0, 245, 160, 0.06);
+      box-shadow: 0 0 32px rgba(0, 245, 160, 0.16), inset 0 0 24px rgba(0, 245, 160, 0.06);
+      transform: translateY(-2px);
+    }
+
+    .drop-icon-wrap {
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 1rem;
+      border-radius: 20px;
+      background: linear-gradient(135deg, rgba(0, 245, 160, 0.16), rgba(0, 217, 245, 0.16));
+      border: 1px solid rgba(0, 245, 160, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.75rem;
+      color: var(--neon-emerald);
+      transition: var(--transition);
+    }
+
+    .drop-zone:hover .drop-icon-wrap,
+    .drop-zone.dragover .drop-icon-wrap {
+      transform: scale(1.08) translateY(-3px);
+      box-shadow: 0 10px 25px rgba(0, 245, 160, 0.25);
+    }
+
+    .drop-zone h2 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-bottom: 0.35rem;
+    }
+
+    .drop-zone p {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+    }
+
+    .drop-zone p span {
+      color: var(--neon-cyan);
+      font-weight: 600;
+    }
+
+    /* ==========================================================================
+       FILE PREVIEW LIST
+       ========================================================================== */
+    .file-summary-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 1.35rem;
+      margin-bottom: 0.75rem;
+      padding: 0 0.25rem;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .file-summary-stats {
+      font-family: var(--font-mono);
+      color: var(--neon-cyan);
+      font-weight: 600;
+    }
+
+    .clear-all-btn {
+      background: none;
+      border: none;
+      color: var(--danger);
+      font-family: var(--font-ui);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0.25rem 0.5rem;
+      border-radius: 6px;
+      transition: var(--transition);
+    }
+
+    .clear-all-btn:hover {
+      background: rgba(255, 77, 109, 0.12);
+    }
+
+    .file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      max-height: 290px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .file-list::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .file-list::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 10px;
+    }
+
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      padding: 0.7rem 0.85rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      transition: var(--transition);
+      animation: itemSlideIn 0.25s ease;
+    }
+
+    @keyframes itemSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .file-item:hover {
+      border-color: rgba(255, 255, 255, 0.16);
+      background: rgba(30, 41, 59, 0.8);
+    }
+
+    .file-thumb {
+      width: 46px;
+      height: 46px;
+      border-radius: 10px;
+      overflow: hidden;
+      flex-shrink: 0;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      color: var(--neon-cyan);
+    }
+
+    .file-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .file-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .file-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .file-size {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .file-remove-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: none;
+      background: rgba(255, 77, 109, 0.1);
+      color: var(--danger);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: var(--transition);
+    }
+
+    .file-remove-btn:hover {
+      background: var(--danger);
+      color: #fff;
+      transform: scale(1.06);
+    }
+
+    /* ==========================================================================
+       BUTTONS (SHIMMER PRIMARY, SECONDARY, OUTLINE)
+       ========================================================================== */
+    .btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.6rem;
+      padding: 0.95rem 1.5rem;
+      border-radius: var(--radius-md);
+      font-family: var(--font-ui);
+      font-size: 0.92rem;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+      transition: var(--transition);
+      overflow: hidden;
+      text-decoration: none;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none !important;
+      box-shadow: none !important;
+    }
+
+    .btn-primary {
+      width: 100%;
+      margin-top: 1.35rem;
+      background: linear-gradient(135deg, var(--neon-emerald), var(--neon-cyan));
+      color: #051319;
+      box-shadow: 0 10px 28px rgba(0, 245, 160, 0.28);
+    }
+
+    .btn-primary::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -120%;
+      width: 70%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+      transform: skewX(-20deg);
+      animation: shimmerBtn 3.2s infinite;
+    }
+
+    @keyframes shimmerBtn {
+      0% { left: -120%; }
+      45%, 100% { left: 160%; }
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px rgba(0, 245, 160, 0.4);
+    }
+
+    .btn-violet {
+      width: 100%;
+      margin-top: 1.35rem;
+      background: linear-gradient(135deg, var(--neon-violet), var(--neon-cyan));
+      color: #ffffff;
+      box-shadow: 0 10px 28px rgba(124, 92, 255, 0.32);
+    }
+
+    .btn-violet:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px rgba(124, 92, 255, 0.45);
+    }
+
+    .btn-glass {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      padding: 0.72rem 1.1rem;
+      font-size: 0.84rem;
+    }
+
+    .btn-glass:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.22);
+      transform: translateY(-2px);
+    }
+
+    .btn-download {
+      padding: 0.55rem 0.95rem;
+      border-radius: 10px;
+      background: rgba(0, 245, 160, 0.14);
+      border: 1px solid rgba(0, 245, 160, 0.35);
+      color: var(--neon-emerald);
+      font-size: 0.8rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .btn-download:hover {
+      background: var(--neon-emerald);
+      color: #051319;
+    }
+
+    /* ==========================================================================
+       ACTIVE PIN DISPLAY (SENDER)
+       ========================================================================== */
+    .pin-session-box {
+      text-align: center;
+      animation: panelFadeIn 0.35s ease;
+    }
+
+    .session-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.45rem 1rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 1.4rem;
+      background: rgba(0, 217, 245, 0.12);
+      border: 1px solid rgba(0, 217, 245, 0.3);
+      color: var(--neon-cyan);
+    }
+
+    .session-status-badge.success {
+      background: rgba(0, 245, 160, 0.14);
+      border-color: rgba(0, 245, 160, 0.38);
+      color: var(--neon-emerald);
+    }
+
+    .pin-label {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 1.4px;
+      font-weight: 700;
+      margin-bottom: 0.9rem;
+    }
+
+    .pin-digits-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 0.65rem;
+      max-width: 430px;
+      margin: 0 auto 1.4rem;
+    }
+
+    .pin-digit-box {
+      aspect-ratio: 1 / 1.18;
+      border-radius: 14px;
+      background: linear-gradient(160deg, rgba(15, 23, 42, 0.92), rgba(9, 13, 22, 0.98));
+      border: 1.5px solid rgba(0, 245, 160, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--neon-emerald);
+      text-shadow: 0 0 18px rgba(0, 245, 160, 0.55);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 16px rgba(0, 245, 160, 0.14);
+      animation: digitPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+    }
+
+    @keyframes digitPop {
+      from { opacity: 0; transform: scale(0.75) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .pin-actions {
+      display: flex;
+      gap: 0.75rem;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 1.4rem;
+    }
+
+    .keep-open-note {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.78rem;
+      color: var(--warning);
+      background: rgba(255, 183, 3, 0.08);
+      border: 1px solid rgba(255, 183, 3, 0.22);
+      padding: 0.55rem 0.95rem;
+      border-radius: 10px;
+      margin-top: 0.4rem;
+    }
+
+    /* ==========================================================================
+       PROGRESS BAR
+       ========================================================================== */
+    .progress-wrap {
+      margin: 1.25rem 0;
+      padding: 1rem 1.15rem;
+      border-radius: var(--radius-md);
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--border-subtle);
+      text-align: left;
+    }
+
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.6rem;
+      font-size: 0.82rem;
+    }
+
+    .progress-file {
+      color: var(--text-primary);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .progress-pct {
+      font-family: var(--font-mono);
+      color: var(--neon-emerald);
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--neon-emerald), var(--neon-cyan));
+      box-shadow: 0 0 14px rgba(0, 245, 160, 0.5);
+      transition: width 0.2s ease;
+    }
+
+    /* ==========================================================================
+       RECEIVE TAB: OTP INPUTS & RECEIVED FILES
+       ========================================================================== */
+    .receive-header {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    .receive-header h2 {
+      font-size: 1.3rem;
+      font-weight: 800;
+      margin-bottom: 0.35rem;
+    }
+
+    .receive-header p {
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+    }
+
+    .otp-inputs-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 0.65rem;
+      max-width: 430px;
+      margin: 0 auto 0.75rem;
+    }
+
+    .otp-input {
+      width: 100%;
+      aspect-ratio: 1 / 1.18;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1.5px solid rgba(148, 163, 184, 0.25);
+      color: #ffffff;
+      font-family: var(--font-mono);
+      font-size: 1.85rem;
+      font-weight: 800;
+      text-align: center;
+      outline: none;
+      transition: var(--transition);
+      caret-color: var(--neon-cyan);
+    }
+
+    .otp-input:focus {
+      border-color: var(--neon-violet);
+      box-shadow: 0 0 0 4px rgba(124, 92, 255, 0.22), 0 0 20px rgba(124, 92, 255, 0.25);
+      transform: translateY(-2px);
+    }
+
+    .otp-input.filled {
+      border-color: var(--neon-cyan);
+      color: var(--neon-cyan);
+    }
+
+    .received-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.9rem;
+      flex-wrap: wrap;
+    }
+
+    .received-header h3 {
+      font-size: 1rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .received-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    /* ==========================================================================
+       TOAST NOTIFICATIONS
+       ========================================================================== */
+    .toast-container {
+      position: fixed;
+      bottom: 1.5rem;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      width: calc(100% - 2rem);
+      max-width: 420px;
+      pointer-events: none;
+    }
+
+    .toast {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.9rem 1.15rem;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 0.86rem;
+      font-weight: 600;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      pointer-events: auto;
+      animation: toastIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .toast.success { border-color: rgba(0, 245, 160, 0.45); }
+    .toast.success i { color: var(--neon-emerald); }
+    .toast.error { border-color: rgba(255, 77, 109, 0.45); }
+    .toast.error i { color: var(--danger); }
+    .toast.info { border-color: rgba(0, 217, 245, 0.45); }
+    .toast.info i { color: var(--neon-cyan); }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(18px) scale(0.95); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* ==========================================================================
+       FOOTER
+       ========================================================================== */
+    footer {
+      text-align: center;
+      margin-top: auto;
+      padding-top: 2.25rem;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    footer span {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* ==========================================================================
+       RESPONSIVE MOBILE TWEAKS
+       ========================================================================== */
+    @media (max-width: 520px) {
+      .app-wrapper {
+        padding: 1.25rem 0.9rem 2.5rem;
+      }
+      .glass-card {
+        padding: 1.35rem 1.1rem;
+      }
+      .pin-digits-grid,
+      .otp-inputs-grid {
+        gap: 0.42rem;
+      }
+      .pin-digit-box,
+      .otp-input {
+        font-size: 1.45rem;
+        border-radius: 11px;
+      }
+      .status-pill {
+        width: 100%;
+        justify-content: center;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Ambient Background Layers -->
+  <div class="bg-grid"></div>
+  <div class="ambient-orb orb-1"></div>
+  <div class="ambient-orb orb-2"></div>
+  <div class="ambient-orb orb-3"></div>
+
+  <div class="app-wrapper">
+    <!-- ========== HEADER ========== -->
+    <header>
+      <div class="brand">
+        <div class="brand-icon"><i class="fa-solid fa-bolt"></i></div>
+        <div class="brand-text">
+          <h1>PinDrop</h1>
+          <span>Instant 6-Digit PIN Sharing</span>
+        </div>
+      </div>
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        <span>P2P Encrypted • Zero Limits</span>
+      </div>
+    </header>
+
+    <!-- ========== MODE SWITCHER ========== -->
+    <div class="mode-switcher" id="modeSwitcher" data-mode="send">
+      <div class="switcher-pill"></div>
+      <button class="mode-btn active" id="tabSendBtn" type="button">
+        <i class="fa-solid fa-paper-plane"></i> Send Files
+      </button>
+      <button class="mode-btn" id="tabReceiveBtn" type="button">
+        <i class="fa-solid fa-download"></i> Receive Files
+      </button>
+    </div>
+
+    <!-- ========== MAIN GLASS CARD ========== -->
+    <main class="glass-card">
+
+      <!-- ==================== SEND PANEL ==================== -->
+      <section id="sendPanel" class="tab-panel active">
+        <!-- Step 1: File Selection View -->
+        <div id="sendSelectView">
+          <div class="drop-zone" id="dropZone">
+            <input type="file" id="fileInput" multiple hidden>
+            <div class="drop-icon-wrap">
+              <i class="fa-solid fa-cloud-arrow-up"></i>
+            </div>
+            <h2>Drop photos or files here</h2>
+            <p>or <span>click to browse</span> • Photos, Videos, PDFs, ZIPs &amp; more</p>
+          </div>
+
+          <div id="selectedFilesWrap" class="hidden">
+            <div class="file-summary-bar">
+              <span>Selected: <strong class="file-summary-stats" id="fileSummaryStats">0 files • 0 MB</strong></span>
+              <button type="button" class="clear-all-btn" id="clearAllBtn">
+                <i class="fa-solid fa-trash-can"></i> Clear All
+              </button>
+            </div>
+            <div class="file-list" id="selectedFileList"></div>
+          </div>
+
+          <button type="button" class="btn btn-primary" id="generatePinBtn" disabled>
+            <i class="fa-solid fa-key"></i> Generate 6-Digit PIN
+          </button>
+        </div>
+
+        <!-- Step 2: Active PIN Session View -->
+        <div id="sendPinView" class="pin-session-box hidden">
+          <div class="session-status-badge" id="senderStatusBadge">
+            <i class="fa-solid fa-satellite-dish fa-beat-fade"></i>
+            <span id="senderStatusText">Ready • Waiting for receiver...</span>
+          </div>
+
+          <div class="pin-label">Your 6-Digit Share PIN</div>
+          <div class="pin-digits-grid" id="pinDigitsDisplay"></div>
+
+          <div class="pin-actions">
+            <button type="button" class="btn btn-glass" id="copyPinBtn">
+              <i class="fa-regular fa-copy"></i> Copy PIN
+            </button>
+            <button type="button" class="btn btn-glass" id="copyLinkBtn">
+              <i class="fa-solid fa-link"></i> Copy Link
+            </button>
+            <button type="button" class="btn btn-glass" id="resetSendBtn">
+              <i class="fa-solid fa-rotate-right"></i> New Transfer
+            </button>
+          </div>
+
+          <!-- Real-time Sending Progress -->
+          <div id="senderProgressWrap" class="progress-wrap hidden">
+            <div class="progress-header">
+              <span class="progress-file" id="senderProgressFile">Preparing transfer...</span>
+              <span class="progress-pct" id="senderProgressPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="senderProgressFill"></div>
+            </div>
+          </div>
+
+          <div class="keep-open-note">
+            <i class="fa-solid fa-circle-info"></i>
+            <span>Keep this tab open until the receiver finishes downloading.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== RECEIVE PANEL ==================== -->
+      <section id="receivePanel" class="tab-panel">
+        <div class="receive-header">
+          <h2>Enter 6-Digit PIN</h2>
+          <p>Type or paste the PIN from the sender's screen to download files directly.</p>
+        </div>
+
+        <div class="otp-inputs-grid" id="otpGrid">
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-input" aria-label="Digit 1">
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-input" aria-label="Digit 2">
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-input" aria-label="Digit 3">
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-input" aria-label="Digit 4">
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-input" aria-label="Digit 5">
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-input" aria-label="Digit 6">
+        </div>
+
+        <button type="button" class="btn btn-violet" id="connectReceiveBtn">
+          <i class="fa-solid fa-bolt"></i> Connect &amp; Get Files
+        </button>
+
+        <!-- Real-time Receiving Progress -->
+        <div id="receiverProgressWrap" class="progress-wrap hidden">
+          <div class="progress-header">
+            <span class="progress-file" id="receiverProgressFile">Connecting to sender...</span>
+            <span class="progress-pct" id="receiverProgressPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="receiverProgressFill"></div>
+          </div>
+        </div>
+
+        <!-- Received Files List -->
+        <div id="receivedFilesSection" class="hidden">
+          <div class="received-header">
+            <h3>
+              <i class="fa-solid fa-folder-open" style="color: var(--neon-emerald);"></i>
+              <span id="receivedCountTitle">Received Files (0)</span>
+            </h3>
+            <button type="button" class="btn btn-download" id="downloadAllBtn">
+              <i class="fa-solid fa-download"></i> Download All Files
+            </button>
+          </div>
+          <div class="received-grid" id="receivedFileList"></div>
+        </div>
+      </section>
+
+    </main>
+
+    <footer>
+      Direct peer-to-peer WebRTC transfer • Files never touch any server • <span>PinDrop</span>
+    </footer>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script>
+    /* ==========================================================================
+       PINDROP — WEBRTC (PEERJS) 6-DIGIT PIN FILE SHARING ENGINE
+       ========================================================================== */
+    (() => {
+      const PEER_PREFIX = 'pindrop-share-v1-';
+      const CHUNK_SIZE = 64 * 1024; // 64KB chunks for reliable WebRTC transfer
+
+      // App State
+      let selectedFiles = [];
+      let senderPeer = null;
+      let receiverPeer = null;
+      let activePin = '';
+      let receivedFiles = [];
+      let connectTimeoutId = null;
+
+      // DOM Elements
+      const modeSwitcher = document.getElementById('modeSwitcher');
+      const tabSendBtn = document.getElementById('tabSendBtn');
+      const tabReceiveBtn = document.getElementById('tabReceiveBtn');
+      const sendPanel = document.getElementById('sendPanel');
+      const receivePanel = document.getElementById('receivePanel');
+
+      // Send Elements
+      const dropZone = document.getElementById('dropZone');
+      const fileInput = document.getElementById('fileInput');
+      const selectedFilesWrap = document.getElementById('selectedFilesWrap');
+      const selectedFileList = document.getElementById('selectedFileList');
+      const fileSummaryStats = document.getElementById('fileSummaryStats');
+      const clearAllBtn = document.getElementById('clearAllBtn');
+      const generatePinBtn = document.getElementById('generatePinBtn');
+      const sendSelectView = document.getElementById('sendSelectView');
+      const sendPinView = document.getElementById('sendPinView');
+      const pinDigitsDisplay = document.getElementById('pinDigitsDisplay');
+      const senderStatusBadge = document.getElementById('senderStatusBadge');
+      const senderStatusText = document.getElementById('senderStatusText');
+      const copyPinBtn = document.getElementById('copyPinBtn');
+      const copyLinkBtn = document.getElementById('copyLinkBtn');
+      const resetSendBtn = document.getElementById('resetSendBtn');
+      const senderProgressWrap = document.getElementById('senderProgressWrap');
+      const senderProgressFile = document.getElementById('senderProgressFile');
+      const senderProgressPct = document.getElementById('senderProgressPct');
+      const senderProgressFill = document.getElementById('senderProgressFill');
+
+      // Receive Elements
+      const otpInputs = Array.from(document.querySelectorAll('.otp-input'));
+      const connectReceiveBtn = document.getElementById('connectReceiveBtn');
+      const receiverProgressWrap = document.getElementById('receiverProgressWrap');
+      const receiverProgressFile = document.getElementById('receiverProgressFile');
+      const receiverProgressPct = document.getElementById('receiverProgressPct');
+      const receiverProgressFill = document.getElementById('receiverProgressFill');
+      const receivedFilesSection = document.getElementById('receivedFilesSection');
+      const receivedCountTitle = document.getElementById('receivedCountTitle');
+      const receivedFileList = document.getElementById('receivedFileList');
+      const downloadAllBtn = document.getElementById('downloadAllBtn');
+      const toastContainer = document.getElementById('toastContainer');
+
+      /* ========================================================================
+         UTILITIES
+         ======================================================================== */
+      function showToast(message, type = 'info') {
+        const toast = document.createElement('div');
+        toast.className = `toast ${type}`;
+        const iconMap = {
+          success: 'fa-circle-check',
+          error: 'fa-circle-exclamation',
+          info: 'fa-circle-info'
+        };
+        toast.innerHTML = `<i class="fa-solid ${iconMap[type] || iconMap.info}"></i><span>${escapeHtml(message)}</span>`;
+        toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(10px)';
+          toast.style.transition = 'all 0.25s ease';
+          setTimeout(() => toast.remove(), 260);
+        }, 3400);
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, m => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+      }
+
+      function formatBytes(bytes) {
+        if (bytes === 0) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+      }
+
+      function getFileIcon(mime, name) {
+        if (mime && mime.startsWith('image/')) return 'fa-file-image';
+        if (mime && mime.startsWith('video/')) return 'fa-file-video';
+        if (mime && mime.startsWith('audio/')) return 'fa-file-audio';
+        if (mime === 'application/pdf' || /\.pdf$/i.test(name)) return 'fa-file-pdf';
+        if (/\.(zip|rar|7z|tar|gz)$/i.test(name)) return 'fa-file-zipper';
+        if (/\.(doc|docx|txt|md)$/i.test(name)) return 'fa-file-lines';
+        return 'fa-file';
+      }
+
+      function copyToClipboard(text, successMsg) {
+        const temp = document.createElement('textarea');
+        temp.value = text;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        try {
+          document.execCommand('copy');
+          showToast(successMsg, 'success');
+        } catch (err) {
+          showToast('Could not copy automatically.', 'error');
+        }
+        document.body.removeChild(temp);
+      }
+
+      function generateRandomPin() {
+        return String(Math.floor(100000 + Math.random() * 900000));
+      }
+
+      /* ========================================================================
+         MODE SWITCHER
+         ======================================================================== */
+      function switchMode(mode) {
+        modeSwitcher.dataset.mode = mode;
+        const isSend = mode === 'send';
+        tabSendBtn.classList.toggle('active', isSend);
+        tabReceiveBtn.classList.toggle('active', !isSend);
+        sendPanel.classList.toggle('active', isSend);
+        receivePanel.classList.toggle('active', !isSend);
+        if (!isSend && !getOtpValue()) {
+          setTimeout(() => otpInputs[0].focus(), 100);
+        }
+      }
+
+      tabSendBtn.addEventListener('click', () => switchMode('send'));
+      tabReceiveBtn.addEventListener('click', () => switchMode('receive'));
+
+      /* ========================================================================
+         SEND TAB: FILE SELECTION & PREVIEW
+         ======================================================================== */
+      dropZone.addEventListener('click', () => fileInput.click());
+
+      dropZone.addEventListener('dragover', e => {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+      });
+
+      dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('dragover');
+      });
+
+      dropZone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer.files && e.dataTransfer.files.length) {
+          addFiles(Array.from(e.dataTransfer.files));
+        }
+      });
+
+      fileInput.addEventListener('change', e => {
+        if (e.target.files && e.target.files.length) {
+          addFiles(Array.from(e.target.files));
+          fileInput.value = '';
+        }
+      });
+
+      function addFiles(files) {
+        files.forEach(file => {
+          const exists = selectedFiles.some(
+            f => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified
+          );
+          if (!exists) selectedFiles.push(file);
+        });
+        renderSelectedFiles();
+      }
+
+      function renderSelectedFiles() {
+        selectedFileList.innerHTML = '';
+        if (selectedFiles.length === 0) {
+          selectedFilesWrap.classList.add('hidden');
+          generatePinBtn.disabled = true;
+          return;
+        }
+
+        selectedFilesWrap.classList.remove('hidden');
+        generatePinBtn.disabled = false;
+
+        const totalBytes = selectedFiles.reduce((acc, f) => acc + f.size, 0);
+        fileSummaryStats.textContent = `${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''} • ${formatBytes(totalBytes)}`;
+
+        selectedFiles.forEach((file, idx) => {
+          const item = document.createElement('div');
+          item.className = 'file-item';
+
+          const thumb = document.createElement('div');
+          thumb.className = 'file-thumb';
+          if (file.type && file.type.startsWith('image/')) {
+            const img = document.createElement('img');
+            img.src = URL.createObjectURL(file);
+            img.onload = () => URL.revokeObjectURL(img.src);
+            thumb.appendChild(img);
+          } else {
+            thumb.innerHTML = `<i class="fa-solid ${getFileIcon(file.type, file.name)}"></i>`;
+          }
+
+          const meta = document.createElement('div');
+          meta.className = 'file-meta';
+          meta.innerHTML = `
+            <div class="file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
+            <div class="file-size">${formatBytes(file.size)}</div>
+          `;
+
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'file-remove-btn';
+          removeBtn.title = 'Remove file';
+          removeBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+          removeBtn.addEventListener('click', () => {
+            selectedFiles.splice(idx, 1);
+            renderSelectedFiles();
+          });
+
+          item.append(thumb, meta, removeBtn);
+          selectedFileList.appendChild(item);
+        });
+      }
+
+      clearAllBtn.addEventListener('click', () => {
+        selectedFiles = [];
+        renderSelectedFiles();
+      });
+
+      /* ========================================================================
+         SEND TAB: PEERJS SESSION & CHUNKED TRANSFER
+         ======================================================================== */
+      generatePinBtn.addEventListener('click', () => {
+        if (!selectedFiles.length) return;
+        if (typeof Peer === 'undefined') {
+          showToast('PeerJS library failed to load. Check internet connection.', 'error');
+          return;
+        }
+        startSenderPeer(0);
+      });
+
+      function startSenderPeer(retryCount) {
+        if (retryCount > 5) {
+          showToast('Unable to create a unique PIN right now. Please try again.', 'error');
+          generatePinBtn.disabled = false;
+          generatePinBtn.innerHTML = '<i class="fa-solid fa-key"></i> Generate 6-Digit PIN';
+          return;
+        }
+
+        generatePinBtn.disabled = true;
+        generatePinBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Generating PIN...';
+
+        const pin = generateRandomPin();
+        const peerId = PEER_PREFIX + pin;
+
+        if (senderPeer) {
+          try { senderPeer.destroy(); } catch (_) {}
+        }
+
+        const peer = new Peer(peerId, { debug: 1 });
+        senderPeer = peer;
+
+        peer.on('open', () => {
+          activePin = pin;
+          renderPinSession(pin);
+          showToast(`PIN ${pin} is live! Share it with the receiver.`, 'success');
+        });
+
+        peer.on('connection', conn => {
+          handleIncomingReceiver(conn);
+        });
+
+        peer.on('error', err => {
+          if (err.type === 'unavailable-id') {
+            startSenderPeer(retryCount + 1);
+          } else {
+            showToast(`Connection error: ${err.type || 'Network issue'}`, 'error');
+            generatePinBtn.disabled = false;
+            generatePinBtn.innerHTML = '<i class="fa-solid fa-key"></i> Generate 6-Digit PIN';
+          }
+        });
+      }
+
+      function renderPinSession(pin) {
+        sendSelectView.classList.add('hidden');
+        sendPinView.classList.remove('hidden');
+        senderProgressWrap.classList.add('hidden');
+
+        senderStatusBadge.classList.remove('success');
+        senderStatusBadge.innerHTML = '<i class="fa-solid fa-satellite-dish fa-beat-fade"></i><span id="senderStatusText">Ready • Waiting for receiver...</span>';
+
+        pinDigitsDisplay.innerHTML = '';
+        pin.split('').forEach((digit, i) => {
+          const box = document.createElement('div');
+          box.className = 'pin-digit-box';
+          box.style.animationDelay = `${i * 0.06}s`;
+          box.textContent = digit;
+          pinDigitsDisplay.appendChild(box);
+        });
+      }
+
+      async function handleIncomingReceiver(conn) {
+        showToast('Receiver connected! Starting transfer...', 'info');
+        senderStatusBadge.classList.remove('success');
+        senderStatusBadge.innerHTML = '<i class="fa-solid fa-arrow-up-from-bracket fa-bounce"></i><span>Connected • Sending files...</span>';
+        senderProgressWrap.classList.remove('hidden');
+
+        conn.on('open', async () => {
+          try {
+            const totalBytes = selectedFiles.reduce((s, f) => s + f.size, 0);
+            let sentBytes = 0;
+
+            // 1. Send Manifest
+            conn.send({
+              type: 'manifest',
+              files: selectedFiles.map((f, index) => ({
+                index,
+                name: f.name,
+                size: f.size,
+                mime: f.type || 'application/octet-stream'
+              })),
+              totalBytes
+            });
+
+            // 2. Stream Each File in 64KB Chunks
+            for (let i = 0; i < selectedFiles.length; i++) {
+              const file = selectedFiles[i];
+              conn.send({
+                type: 'file-start',
+                index: i,
+                name: file.name,
+                size: file.size,
+                mime: file.type || 'application/octet-stream'
+              });
+
+              let offset = 0;
+              while (offset < file.size) {
+                const slice = file.slice(offset, offset + CHUNK_SIZE);
+                const buffer = await slice.arrayBuffer();
+
+                // Backpressure check on underlying WebRTC DataChannel
+                if (conn.dataChannel && conn.dataChannel.bufferedAmount > 4 * 1024 * 1024) {
+                  await new Promise(resolve => setTimeout(resolve, 40));
+                }
+
+                conn.send({
+                  type: 'file-chunk',
+                  index: i,
+                  chunk: buffer
+                });
+
+                offset += buffer.byteLength;
+                sentBytes += buffer.byteLength;
+
+                const pct = totalBytes > 0 ? Math.min(100, Math.round((sentBytes / totalBytes) * 100)) : 100;
+                senderProgressFile.textContent = `Sending (${i + 1}/${selectedFiles.length}): ${file.name}`;
+                senderProgressPct.textContent = `${pct}%`;
+                senderProgressFill.style.width = `${pct}%`;
+
+                // Yield briefly to keep UI animations silky smooth
+                if (offset % (CHUNK_SIZE * 8) === 0) {
+                  await new Promise(r => setTimeout(r, 0));
+                }
+              }
+
+              conn.send({ type: 'file-end', index: i });
+            }
+
+            // 3. Complete
+            conn.send({ type: 'all-done' });
+            senderProgressFile.textContent = `All ${selectedFiles.length} file(s) sent!`;
+            senderProgressPct.textContent = '100%';
+            senderProgressFill.style.width = '100%';
+            senderStatusBadge.classList.add('success');
+            senderStatusBadge.innerHTML = '<i class="fa-solid fa-circle-check"></i><span>Sent successfully!</span>';
+            showToast('Files transferred successfully!', 'success');
+          } catch (err) {
+            console.error(err);
+            showToast('Error while sending files.', 'error');
+          }
+        });
+
+        conn.on('error', () => {
+          showToast('Transfer interrupted by receiver.', 'error');
+        });
+      }
+
+      copyPinBtn.addEventListener('click', () => {
+        if (activePin) copyToClipboard(activePin, `PIN ${activePin} copied!`);
+      });
+
+      copyLinkBtn.addEventListener('click', () => {
+        if (!activePin) return;
+        const url = `${window.location.origin}${window.location.pathname}?pin=${activePin}`;
+        copyToClipboard(url, 'Shareable PIN link copied!');
+      });
+
+      resetSendBtn.addEventListener('click', () => {
+        if (senderPeer) {
+          try { senderPeer.destroy(); } catch (_) {}
+          senderPeer = null;
+        }
+        activePin = '';
+        selectedFiles = [];
+        renderSelectedFiles();
+        sendPinView.classList.add('hidden');
+        sendSelectView.classList.remove('hidden');
+        generatePinBtn.innerHTML = '<i class="fa-solid fa-key"></i> Generate 6-Digit PIN';
+        showToast('Ready for a new transfer.', 'info');
+      });
+
+      /* ========================================================================
+         RECEIVE TAB: OTP INPUT HANDLING
+         ======================================================================== */
+      function getOtpValue() {
+        return otpInputs.map(i => i.value.trim()).join('');
+      }
+
+      function fillOtpValue(pinStr) {
+        const digits = pinStr.replace(/\D/g, '').slice(0, 6).split('');
+        otpInputs.forEach((input, idx) => {
+          input.value = digits[idx] || '';
+          input.classList.toggle('filled', Boolean(input.value));
+        });
+      }
+
+      otpInputs.forEach((input, idx) => {
+        input.addEventListener('input', e => {
+          const val = e.target.value.replace(/\D/g, '');
+          e.target.value = val.slice(-1);
+          e.target.classList.toggle('filled', Boolean(e.target.value));
+          if (e.target.value && idx < otpInputs.length - 1) {
+            otpInputs[idx + 1].focus();
+          }
+        });
+
+        input.addEventListener('keydown', e => {
+          if (e.key === 'Backspace' && !input.value && idx > 0) {
+            otpInputs[idx - 1].focus();
+            otpInputs[idx - 1].value = '';
+            otpInputs[idx - 1].classList.remove('filled');
+          } else if (e.key === 'Enter' && getOtpValue().length === 6) {
+            connectReceiveBtn.click();
+          }
+        });
+
+        input.addEventListener('paste', e => {
+          e.preventDefault();
+          const pasted = (e.clipboardData || window.clipboardData).getData('text');
+          fillOtpValue(pasted);
+          const nextIdx = Math.min(pasted.replace(/\D/g, '').length, 5);
+          otpInputs[nextIdx].focus();
+        });
+      });
+
+      /* ========================================================================
+         RECEIVE TAB: CONNECT & RECEIVE CHUNKS
+         ======================================================================== */
+      connectReceiveBtn.addEventListener('click', () => {
+        const pin = getOtpValue();
+        if (pin.length !== 6) {
+          showToast('Please enter a valid 6-digit PIN.', 'error');
+          otpInputs.find(i => !i.value)?.focus();
+          return;
+        }
+        if (typeof Peer === 'undefined') {
+          showToast('PeerJS library failed to load. Check internet connection.', 'error');
+          return;
+        }
+        startReceiverPeer(pin);
+      });
+
+      function startReceiverPeer(pin) {
+        // Reset previous state
+        clearTimeout(connectTimeoutId);
+        receivedFiles.forEach(f => URL.revokeObjectURL(f.url));
+        receivedFiles = [];
+        receivedFileList.innerHTML = '';
+        receivedFilesSection.classList.add('hidden');
+
+        connectReceiveBtn.disabled = true;
+        connectReceiveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Connecting...';
+        receiverProgressWrap.classList.remove('hidden');
+        receiverProgressFile.textContent = `Looking for PIN ${pin}...`;
+        receiverProgressPct.textContent = '0%';
+        receiverProgressFill.style.width = '0%';
+
+        if (receiverPeer) {
+          try { receiverPeer.destroy(); } catch (_) {}
+        }
+
+        const peer = new Peer({ debug: 1 });
+        receiverPeer = peer;
+
+        let totalBytes = 0;
+        let receivedBytes = 0;
+        let expectedCount = 0;
+        const incomingBuffers = {};
+        let isConnected = false;
+
+        // 10-second connection timeout
+        connectTimeoutId = setTimeout(() => {
+          if (!isConnected) {
+            showToast('PIN not found or sender closed the page.', 'error');
+            resetReceiveButton();
+            receiverProgressWrap.classList.add('hidden');
+            try { peer.destroy(); } catch (_) {}
+          }
+        }, 10000);
+
+        peer.on('open', () => {
+          const conn = peer.connect(PEER_PREFIX + pin, { reliable: true });
+
+          conn.on('open', () => {
+            isConnected = true;
+            clearTimeout(connectTimeoutId);
+            receiverProgressFile.textContent = 'Connected! Waiting for files...';
+            showToast('Connected to sender!', 'success');
+          });
+
+          conn.on('data', data => {
+            if (!data || !data.type) return;
+
+            if (data.type === 'manifest') {
+              totalBytes = data.totalBytes || 0;
+              expectedCount = data.files.length;
+              receiverProgressFile.textContent = `Receiving ${expectedCount} file(s)...`;
+            } else if (data.type === 'file-start') {
+              incomingBuffers[data.index] = {
+                name: data.name,
+                size: data.size,
+                mime: data.mime,
+                chunks: []
+              };
+              receiverProgressFile.textContent = `Receiving (${data.index + 1}/${expectedCount}): ${data.name}`;
+            } else if (data.type === 'file-chunk') {
+              const entry = incomingBuffers[data.index];
+              if (entry) {
+                entry.chunks.push(data.chunk);
+                receivedBytes += data.chunk.byteLength || 0;
+                const pct = totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : 100;
+                receiverProgressPct.textContent = `${pct}%`;
+                receiverProgressFill.style.width = `${pct}%`;
+              }
+            } else if (data.type === 'file-end') {
+              const entry = incomingBuffers[data.index];
+              if (entry) {
+                const blob = new Blob(entry.chunks, { type: entry.mime });
+                const url = URL.createObjectURL(blob);
+                const fileObj = { name: entry.name, size: entry.size, mime: entry.mime, url };
+                receivedFiles.push(fileObj);
+                appendReceivedFileCard(fileObj);
+                delete incomingBuffers[data.index];
+              }
+            } else if (data.type === 'all-done') {
+              receiverProgressFile.textContent = `All ${receivedFiles.length} file(s) ready!`;
+              receiverProgressPct.textContent = '100%';
+              receiverProgressFill.style.width = '100%';
+              resetReceiveButton();
+              showToast(`Received ${receivedFiles.length} file(s) successfully!`, 'success');
+            }
+          });
+
+          conn.on('error', () => {
+            clearTimeout(connectTimeoutId);
+            showToast('Transfer connection failed.', 'error');
+            resetReceiveButton();
+          });
+        });
+
+        peer.on('error', err => {
+          clearTimeout(connectTimeoutId);
+          if (err.type === 'peer-unavailable') {
+            showToast('Invalid PIN or sender is offline.', 'error');
+          } else {
+            showToast(`Connection error: ${err.type || 'Unknown'}`, 'error');
+          }
+          receiverProgressWrap.classList.add('hidden');
+          resetReceiveButton();
+        });
+      }
+
+      function resetReceiveButton() {
+        connectReceiveBtn.disabled = false;
+        connectReceiveBtn.innerHTML = '<i class="fa-solid fa-bolt"></i> Connect &amp; Get Files';
+      }
+
+      function appendReceivedFileCard(fileObj) {
+        receivedFilesSection.classList.remove('hidden');
+        receivedCountTitle.textContent = `Received Files (${receivedFiles.length})`;
+
+        const item = document.createElement('div');
+        item.className = 'file-item';
+
+        const thumb = document.createElement('div');
+        thumb.className = 'file-thumb';
+        if (fileObj.mime && fileObj.mime.startsWith('image/')) {
+          const img = document.createElement('img');
+          img.src = fileObj.url;
+          thumb.appendChild(img);
+        } else {
+          thumb.innerHTML = `<i class="fa-solid ${getFileIcon(fileObj.mime, fileObj.name)}"></i>`;
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'file-meta';
+        meta.innerHTML = `
+          <div class="file-name" title="${escapeHtml(fileObj.name)}">${escapeHtml(fileObj.name)}</div>
+          <div class="file-size">${formatBytes(fileObj.size)}</div>
+        `;
+
+        const dlBtn = document.createElement('a');
+        dlBtn.href = fileObj.url;
+        dlBtn.download = fileObj.name;
+        dlBtn.className = 'btn btn-download';
+        dlBtn.innerHTML = '<i class="fa-solid fa-download"></i> Download';
+
+        item.append(thumb, meta, dlBtn);
+        receivedFileList.appendChild(item);
+      }
+
+      downloadAllBtn.addEventListener('click', () => {
+        if (!receivedFiles.length) return;
+        receivedFiles.forEach((fileObj, idx) => {
+          setTimeout(() => {
+            const a = document.createElement('a');
+            a.href = fileObj.url;
+            a.download = fileObj.name;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          }, idx * 250);
+        });
+        showToast(`Downloading ${receivedFiles.length} file(s)...`, 'success');
+      });
+
+      /* ========================================================================
+         AUTO-DETECT ?pin=XXXXXX FROM URL ON PAGE LOAD
+         ======================================================================== */
+      window.addEventListener('DOMContentLoaded', () => {
+        const params = new URLSearchParams(window.location.search);
+        const urlPin = params.get('pin');
+        if (urlPin && /^\d{6}$/.test(urlPin.trim())) {
+          switchMode('receive');
+          fillOtpValue(urlPin.trim());
+          showToast(`PIN ${urlPin.trim()} loaded from link. Click Connect!`, 'info');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
